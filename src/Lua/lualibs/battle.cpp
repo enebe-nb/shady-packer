@@ -676,7 +676,7 @@ static ShadyLua::Renderer::Effect* _create_effect(lua_State* L, int index, SokuL
         x = xy.x; y = xy.y;
     }
     else {
-        if (defaultPos) {
+        if (!defaultPos) {
             x = luaL_checknumber(L, index++); // coordinates required by caller
             y = luaL_checknumber(L, index++);
         } else {

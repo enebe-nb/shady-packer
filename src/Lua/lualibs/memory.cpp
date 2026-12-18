@@ -547,6 +547,11 @@ static RefCountedObjectPtr<Callback> memory_getIPC(const std::string& name) {
     return iter->second;
 }
 
+static int memory_getthreadid(lua_State* L) {
+    lua_pushinteger(L, GetCurrentThreadId());
+    return 1;
+}
+
 void ShadyLua::_insert_map_helper(lua_State* L, const void* pmt, void(*pf)(lua_State*, int, lua_State*)) {
     ShadyLua::ScriptMap[L]->IPCCopierBuffer[pmt] = pf;
 }
@@ -601,6 +606,8 @@ void ShadyLua::LualibMemory(lua_State* L) {
             .addFunction("getIPC", memory_getIPC)
             .addFunction("new", reinterpret_cast<size_t (*const)(size_t)>(SokuLib::NewFct))
             .addFunction("delete", reinterpret_cast<void (*const)(size_t)>(SokuLib::DeleteFct))
+            
+            .addFunction("getTID", memory_getthreadid)
         .endNamespace()
     ;
     RegisterIPCUserdata<cpustate, false>(L);
