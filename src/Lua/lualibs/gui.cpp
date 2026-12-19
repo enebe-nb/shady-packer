@@ -560,6 +560,30 @@ int ShadyLua::EffectManagerProxy::setUpdateHandler(lua_State* L) {
     return 0;
 }
 
+int ShadyLua::EffectManagerProxy::setInitHandler(lua_State* L) {
+    const int argc = lua_gettop(L);
+    // clear handler when nil or no second argument
+    if (argc < 2 || lua_isnil(L, 2)) {
+        if (initHandler != LUA_REFNIL && script) {
+            luaL_unref(script->L, LUA_REGISTRYINDEX, initHandler);
+        }
+        initHandler = LUA_REFNIL;
+        script = nullptr;
+        return 0;
+    }
+    if (!lua_isfunction(L, 2)) return luaL_argerror(L, 2, "expected function or nil");
+    // create ref for new callback on this lua_State
+    lua_pushvalue(L, 2);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    // release previous ref
+    if (initHandler != LUA_REFNIL && script) {
+        luaL_unref(script->L, LUA_REGISTRYINDEX, initHandler);
+    }
+    initHandler = ref;
+    script = ShadyLua::ScriptMap[L];
+    return 0;
+}
+
 void ShadyLua::EffectManagerProxy::Update() {
     for (auto it = effects.begin(); it != effects.end(); ) {
         auto fx = *it;
@@ -630,6 +654,7 @@ void ShadyLua::EffectManagerProxy::Render(char layer) {
 SokuLib::v2::EffectObjectBase* ShadyLua::EffectManagerProxy::CreateEffect(int action, float x, float y, char dir, char layer, int parent) {
     if (patternById.find(action) == patternById.end()) return nullptr;//avoid crash
     SokuLib::v2::EffectObjectBase* inserted = reinterpret_cast<SokuLib::v2::EffectObjectBase* (__fastcall*)(DWORD This)>(0x423f80)((DWORD(this) + 4));
+    if (!inserted) return nullptr;
     inserted->parent = (SokuLib::v2::AnimationObject*)parent;
     inserted->textures = &textureIds;
     inserted->patternMap = &patternById;
@@ -640,13 +665,25 @@ SokuLib::v2::EffectObjectBase* ShadyLua::EffectManagerProxy::CreateEffect(int ac
     inserted->isGui = true;
     //do not use org vfunc init, which could be replaced by battle.replaceEffects
     //inserted->initializeAction();
+    if (initHandler != LUA_REFNIL && script) {
+        std::lock_guard scriptGuard(script->mutex);
+        lua_State* L = script->L;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, initHandler);
+        Stack<ShadyLua::Renderer::Effect*>::push(L, (ShadyLua::Renderer::Effect*)inserted);
+        lua_pushinteger(L, inserted->frameState.actionId);
+        if (lua_pcall(L, 2, 0, 0)) {
+            Logger::Error(lua_tostring(L, -1));
+            lua_pop(L, 1);
+        }
+    }
     return inserted;
 }
 
 inline ShadyLua::EffectManagerProxy::~EffectManagerProxy() {
-    if (updateHandler != LUA_REFNIL && script) {
+    if (script && (updateHandler != LUA_REFNIL || initHandler != LUA_REFNIL)) {
         std::lock_guard lock(script->mutex);
-        luaL_unref(script->L, LUA_REGISTRYINDEX, updateHandler);
+        if (updateHandler != LUA_REFNIL) luaL_unref(script->L, LUA_REGISTRYINDEX, updateHandler);
+        if (initHandler != LUA_REFNIL) luaL_unref(script->L, LUA_REGISTRYINDEX, initHandler);
     }
 }
 
@@ -798,6 +835,7 @@ void ShadyLua::LualibGui(lua_State* L) {
             .endClass()
             .beginClass<ShadyLua::EffectManagerProxy>("EffectManager")
                 .addFunction("setUpdater", &ShadyLua::EffectManagerProxy::setUpdateHandler)
+                .addFunction("setInitializer", &ShadyLua::EffectManagerProxy::setInitHandler)
                 .addFunction("loadResource", &ShadyLua::EffectManagerProxy::loadPattern)
                 .addFunction("clear", &ShadyLua::EffectManagerProxy::ClearPattern)
                 .addFunction("clearEffects", &ShadyLua::EffectManagerProxy::ClearEffects)
