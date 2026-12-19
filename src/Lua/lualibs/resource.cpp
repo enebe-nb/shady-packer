@@ -43,9 +43,9 @@ namespace {
         char unknown448[8];
         float volume, volumeCoef;
 
-        inline unsigned int load(unsigned int& id, const char* soundPath) { return (this->*SokuLib::union_cast<unsigned int(SFXManager::*)(unsigned int&, const char*)>(0x401AF0))(id, soundPath); }
-        inline bool unload(unsigned int id) { return (this->*SokuLib::union_cast<bool(SFXManager::*)(unsigned int)>(0x401BD0))(id); }
-        inline void play(unsigned int id) { return (this->*SokuLib::union_cast<void(SFXManager::*)(unsigned int)>(0x401D50))(id); }
+        inline unsigned int load(unsigned int& id, const char* soundPath) { return (this->*SokuLib::union_cast<unsigned int(SFXManager::*)(unsigned int&, const char*)>(SokuLib::ADDR_LOAD_SOUND))(id, soundPath); }
+        inline bool unload(unsigned int id) { return (this->*SokuLib::union_cast<bool(SFXManager::*)(unsigned int)>(SokuLib::ADDR_REMOVE_SOUND))(id); }
+        inline void play(unsigned int id) { return (this->*SokuLib::union_cast<void(SFXManager::*)(unsigned int)>(SokuLib::ADDR_PLAY_SOUND))(id); }
         inline void setItemVolume(unsigned int id, float value) { return (this->*SokuLib::union_cast<void(SFXManager::*)(unsigned int, float)>(0x401CE0))(id, value); }
         
         inline void stop(unsigned int id) {
@@ -68,8 +68,11 @@ namespace {
         unsigned int id = 0;
     public:
         inline SoundEffectProxy(const char* path) {
+            if (*reinterpret_cast<IDirectSound8**>(0x8a0fcc) == nullptr) {
+                MessageBoxW(nullptr, L"Error in resource.SoundInstance constructor\n'SFX Manager: directx sound is not ready.'\nHint: use `soku.SubscribeReady`.", L"ShadyLua Message", MB_OK | MB_ICONERROR);
+            }
             SFXManager::instance.load(id, path);
-            if (!id) throw std::runtime_error("SFX Manager: failed to load sound effect");
+            if (!id) throw std::runtime_error("SFX Manager: failed to load sound effect.");
         }
 
         inline SoundEffectProxy(unsigned int id) : id(id) {}
@@ -302,6 +305,7 @@ static int resource_Sfx_setData(lua_State* L) {
 }
 
 static RefCountedObjectPtr<SoundEffectProxy> resource_Sfx_parse(_ResourceProxy<ShadyCore::Sfx>* data) {
+
     unsigned int id;
     auto& buffer = *SFXManager::instance.handlesB.Allocate(id);
     buffer = SokuLib::New<SFXManager::DSBuffer>(1);
@@ -309,7 +313,7 @@ static RefCountedObjectPtr<SoundEffectProxy> resource_Sfx_parse(_ResourceProxy<S
         buffer->vtable = (void**)0x008713a8;
         buffer->dsHandle = 0;
         buffer->bufferSize = 0;
-    } else throw std::runtime_error("failed to allocate memory.");
+    } else throw std::runtime_error("SFX Manager: failed to allocate memory, for DSBuffer.");
 
     if (buffer->dsHandle) {
         reinterpret_cast<void (WINAPI*)(void*)>(*((void**)((*(int*)buffer->dsHandle)+0x08)))(buffer->dsHandle); // dx->Release()
@@ -318,10 +322,12 @@ static RefCountedObjectPtr<SoundEffectProxy> resource_Sfx_parse(_ResourceProxy<S
 
     buffer->bufferSize = data->get().size;
     // initialize DSBuffer
+    if (*reinterpret_cast<IDirectSound8**>(0x8a0fcc) == nullptr) {
+        MessageBoxW(nullptr, L"Error in resource.Sfx.parse\n'SFX Manager: directx sound is not ready.'\nHint: use `soku.SubscribeReady`.", L"ShadyLua Message", MB_OK | MB_ICONERROR);
+    }
     if ((buffer->*SokuLib::union_cast<bool (SFXManager::DSBuffer::*)(ShadyCore::Sfx&, size_t)>(buffer->vtable[0]))(data->get(), data->get().size)) {
         void *pAudioA, *pAudioB;
         unsigned long sAudioA, sAudioB;
-
         auto result = reinterpret_cast<HRESULT (WINAPI*)(void*, DWORD, DWORD, LPVOID*, LPDWORD, LPVOID*, LPDWORD, DWORD)>(*((void**)((*(int*)buffer->dsHandle)+0x2C)))
             (buffer->dsHandle, 0, buffer->bufferSize, &pAudioA, &sAudioA, &pAudioB, &sAudioB, 2); // dx->Lock()
 
@@ -329,11 +335,11 @@ static RefCountedObjectPtr<SoundEffectProxy> resource_Sfx_parse(_ResourceProxy<S
             std::memcpy(pAudioA, data->get().data, buffer->bufferSize);
             reinterpret_cast<void (WINAPI*)(void*, LPVOID*, LPDWORD, LPVOID*, LPDWORD)>(*((void**)((*(int*)buffer->dsHandle)+0x4C)))
                 (buffer->dsHandle, &pAudioA, &sAudioA, &pAudioB, &sAudioB); // dx->Unlock()
-        } else throw std::runtime_error("failed to load directx sound.");
+        } else throw std::runtime_error("SFX Manager: failed to load directx sound.");
     } else {
         (buffer->*SokuLib::union_cast<void (SFXManager::DSBuffer::*)(bool)>(buffer->vtable[1]))(true); // destructor
         SFXManager::instance.handlesB.Deallocate(id);
-        throw std::runtime_error("failed to load sound effect.");
+        throw std::runtime_error("SFX Manager: failed to load sound effect.");
     }
 
     SFXManager::instance.setItemVolume(id, SFXManager::instance.volume * SFXManager::instance.volumeCoef);
