@@ -69,16 +69,23 @@ int ShadyLua::LuaScript::load(const char* filename, const char* mode) {
 
 int ShadyLua::LuaScript::require(const char* filename, const char* modulename, const std::string& searchpath) {
     std::istringstream list(searchpath);
-    for(std::string search; std::getline(list, search, ';');) {
+    for (std::string search; std::getline(list, search, ';');) {
         Reader reader;
         const char* path = luaL_gsub(L, search.c_str(), LUA_PATH_MARK, filename);
-        reader.file = this->openFile(path);
+        std::string normalizedPath(path);
+        std::replace(normalizedPath.begin(), normalizedPath.end(), '\\', '/');
+        reader.file = this->openFile(normalizedPath.c_str());
         lua_pop(L, 1);
 
         if (!reader.file) continue;
         int result = lua_load(L, (lua_Reader)Reader::read, &reader, modulename, NULL);
         this->closeFile(reader.file);
-        if (result == LUA_OK) { lua_pushstring(L, modulename); }
+        if (result == LUA_OK) {
+            auto pos = normalizedPath.find_last_of("/");
+            normalizedPath.resize(pos == std::string::npos ? 0 : pos + 1);//trim script itself and get parent module name
+            std::replace(normalizedPath.begin(), normalizedPath.end(), '/', '.');
+            lua_pushlstring(L, normalizedPath.data(), normalizedPath.size());
+        }
         else { Logger::Error(lua_tostring(L, 1)); }
         return result;
     }
