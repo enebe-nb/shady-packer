@@ -41,12 +41,13 @@ namespace ShadyLua {
     };
 
     class EffectManagerProxy : public SokuLib::v2::EffectManager_Select {
-        int updateHandler = LUA_REFNIL;
+        int updateHandler = LUA_REFNIL, initHandler = LUA_REFNIL;
         ShadyLua::LuaScript* script;//could also get it from SceneProxy/MenuProxy ctor
         //static void __fastcall replUpdate();
     public:
         int loadPattern(lua_State* L);
         int setUpdateHandler(lua_State* L);
+        int setInitHandler(lua_State* L);
         virtual void Update() override;
         virtual void Render(char layer) override;
         virtual SokuLib::v2::EffectObjectBase* CreateEffect(int action, float x, float y, char dir, char layer, int parent) override;

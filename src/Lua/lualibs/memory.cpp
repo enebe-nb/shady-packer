@@ -463,6 +463,20 @@ static void memory_writeshort(int address, short value) {
     VirtualProtect(reinterpret_cast<LPVOID>(address), 2, dwOldProtect, &dwOldProtect);
 }
 
+static int memory_getlibfunc(lua_State* L) {
+    const char* module = luaL_checkstring(L, 1);
+    const char* name = luaL_optstring(L, 2, "DllMain");
+    
+    auto handle = GetModuleHandleA(module);
+    if (!handle) return 0;
+    
+    auto addr = reinterpret_cast<DWORD>(GetProcAddress(handle, name));
+    if (!addr) return 0;
+    
+    lua_pushinteger(L, addr);
+    return 1;
+}
+
 static int memory_createcallback(lua_State* L) {
     int argc = luaL_checkinteger(L, 1);
 
@@ -533,6 +547,11 @@ static RefCountedObjectPtr<Callback> memory_getIPC(const std::string& name) {
     return iter->second;
 }
 
+static int memory_getthreadid(lua_State* L) {
+    lua_pushinteger(L, GetCurrentThreadId());
+    return 1;
+}
+
 void ShadyLua::_insert_map_helper(lua_State* L, const void* pmt, void(*pf)(lua_State*, int, lua_State*)) {
     ShadyLua::ScriptMap[L]->IPCCopierBuffer[pmt] = pf;
 }
@@ -575,6 +594,7 @@ void ShadyLua::LualibMemory(lua_State* L) {
                 .addStaticProperty("FASTCALL", enumMap<FuncCall::CALLCONVS::_FASTCALL>(), false)
                 .addFunction("__call", &FuncCall::luacall)
             .endClass()
+            .addCFunction("getlibfunc", memory_getlibfunc)
             .addCFunction("createcallback", memory_createcallback)
             .addCFunction("createfunccall", memory_createfunccall)
             .addCFunction("createvirtualcall", memory_createvirtualcall)
@@ -586,6 +606,8 @@ void ShadyLua::LualibMemory(lua_State* L) {
             .addFunction("getIPC", memory_getIPC)
             .addFunction("new", reinterpret_cast<size_t (*const)(size_t)>(SokuLib::NewFct))
             .addFunction("delete", reinterpret_cast<void (*const)(size_t)>(SokuLib::DeleteFct))
+            
+            .addFunction("getTID", memory_getthreadid)
         .endNamespace()
     ;
     RegisterIPCUserdata<cpustate, false>(L);

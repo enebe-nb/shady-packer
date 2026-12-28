@@ -37,4 +37,6 @@ namespace ShadyLua {
 		_insert_map_helper(L, pmt, pf);
         lua_pop(L, 1);
     }
+
+    int GetFileTree(ShadyCore::Package* base, ShadyCore::Package* self, lua_State* L);
 }

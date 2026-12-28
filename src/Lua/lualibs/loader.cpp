@@ -158,6 +158,116 @@ static int loader_underlineToSlash(lua_State* L) {
 	return 1;
 }
 
+namespace {
+	constexpr uint32_t treeMaxDepth = 64;
+
+	// append or lookup directory node of the nested table
+	luabridge::LuaRef treeDirNode(lua_State* L, std::map<std::string, luabridge::LuaRef, std::less<>>& dirs, std::string_view path) {
+		auto found = dirs.find(path);
+		if (found != dirs.end()) return found->second;
+
+		size_t sep = path.find_last_of('/');
+		size_t begin = sep == std::string_view::npos ? 0 : sep + 1;
+		luabridge::LuaRef parent = sep == std::string_view::npos ? dirs.at("") : treeDirNode(L, dirs, path.substr(0, sep));
+
+		luabridge::LuaRef node = luabridge::newTable(L);
+		parent[std::string(path.substr(begin))] = node;
+		dirs.emplace(std::string(path), node);
+		return node;
+	}
+
+	luabridge::LuaRef pushTreeEntry(lua_State* L, const ShadyCore::Package::Tree::Entry& item, bool detailed, std::string_view prefix) {
+		std::string_view base = item.name;
+		if (item.isDir()) base = base.substr(0, base.size() - 1);
+		size_t sep = base.find_last_of('/');
+		if (sep != std::string_view::npos) { base = base.substr(sep + 1); }
+
+		if (!detailed) return luabridge::LuaRef(L, std::string(base));
+
+		std::string path;
+		path.assign(prefix); path.append(item.name);
+
+		luabridge::LuaRef entry = luabridge::newTable(L);
+		entry["name"] = std::string(base);
+		entry["path"] = std::move(path);
+		entry["type"] = item.type;
+		entry["size"] = item.size;
+		if (item.extValue) {
+			std::string ext;
+			ShadyCore::FileType::appendExtValue(ext, item.extValue);
+			entry["ext"] = std::move(ext);
+		}
+		return entry;
+	}
+}
+
+int ShadyLua::GetFileTree(ShadyCore::Package* base, ShadyCore::Package* self, lua_State* L) {
+	std::string dir = luaL_optstring(L, 1, "");
+	ShadyCore::Package::underlineToSlash(dir);
+
+	uint32_t maxDepth = treeMaxDepth;
+	auto precType = lua_type(L, 2);
+	if (precType != LUA_TNONE && precType != LUA_TNIL) {
+		if (precType == LUA_TBOOLEAN) maxDepth = lua_toboolean(L, 2) ? treeMaxDepth : 1;
+		else if (lua_isinteger(L, 2)) {
+			lua_Integer depth = lua_tointeger(L, 2);
+			if (depth <= 0) {
+				return luaL_argerror(L, 2, lua_pushstring(L, "expected a positive integer as depth."));
+			}
+			maxDepth = depth < (lua_Integer)treeMaxDepth ? (uint32_t)depth : treeMaxDepth;
+		}
+		else return luaL_argerror(L, 2, lua_pushfstring(L, "boolean or integer expected, got %s.", lua_typename(L, precType)));
+	}
+
+	bool detailed = lua_toboolean(L, 3) != 0;
+
+	ShadyCore::Package* target = self;
+	if (!lua_isnoneornil(L, 4)) {
+		std::string_view scope = luaL_checkstring(L, 4);
+		if (scope == "shared") target = base;
+		else if (scope != "local") return luaL_argerror(L, 4, lua_pushstring(L, "use \"shared\" or \"local\" for search scope."));
+	}
+
+	ShadyCore::Package::Tree::Result result;
+	{ std::shared_lock<std::shared_mutex> guard(*target);
+		const ShadyCore::Package::Tree& tree = target->fileTree();
+		if (!tree.valid()) { Logger::Error("Failed to get tree, package tree missing."); return 0; }
+		result = tree.query(dir, maxDepth);
+	}
+
+	if (!result.ok) { Logger::Error("Failed to get tree, target dir not found."); return 0; }
+
+	std::string prefix;
+	if (!result.path.empty()) { prefix = result.path; prefix.push_back('/'); }
+
+	luabridge::LuaRef root = luabridge::newTable(L);
+	std::map<std::string, luabridge::LuaRef, std::less<>> dirs;
+	dirs.emplace("", root);
+
+	for (auto& item : result.list) {
+		std::string_view path = item.name;
+		if (item.isDir()) {
+			path = path.substr(0, path.size() - 1);
+			treeDirNode(L, dirs, path);
+			continue;
+		}
+
+		size_t sep = path.find_last_of('/');
+		luabridge::LuaRef parent = treeDirNode(L, dirs, sep == std::string_view::npos ? std::string_view() : path.substr(0, sep));
+		luabridge::LuaRef entry = pushTreeEntry(L, item, detailed, prefix);
+		parent[parent.length() + 1] = entry; // append() would use this table as its own reference freelist
+	}
+	root.push(L);
+	return 1;
+}
+
+static int loader_getFileTree(lua_State* L) {
+	std::shared_lock guard(packageMapLock);
+	auto found = packageMap.find(ShadyLua::ScriptMap[L]);
+	if (found == packageMap.end() || !found->second) { Logger::Error("Failed to get tree, package not found."); return 0; }
+	return ShadyLua::GetFileTree(found->second, found->second, L);
+}
+
 void ShadyLua::LualibLoader(lua_State* L, ShadyCore::PackageEx* package) {
 	packageMap[ShadyLua::ScriptMap[L]] = package;
 	initHook<LoaderHook>();
@@ -173,5 +283,6 @@ void ShadyLua::LualibLoader(lua_State* L, ShadyCore::PackageEx* package) {
 			.addFunction("removeFile", loader_removeFile)
 			.addFunction("removePackage", loader_removePackage)
 			.addCFunction("underlineToSlash", loader_underlineToSlash)
+			.addCFunction("getFileTree", loader_getFileTree)
 		.endNamespace();
 }

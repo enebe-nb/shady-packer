@@ -152,6 +152,11 @@ static int _searcher_Lua(lua_State* L) {
 }
 //static int _searcher_C(lua_State* L);
 
+static int loader_getFileTree(lua_State* L) {
+	auto loader = reinterpret_cast<_lua_loader*>(ShadyLua::ScriptMap[L]->userdata);
+	return ShadyLua::GetFileTree(loader->base, loader->owner, L);
+}
+
 static void LualibLoader(lua_State* L) {
 	luabridge::getGlobalNamespace(L)
 		.beginNamespace("loader")
@@ -159,9 +164,11 @@ static void LualibLoader(lua_State* L) {
 			.addFunction("addData", loader_addData)
 			.addFunction("removeFile", loader_removeFile)
 			.addCFunction("underlineToSlash", loader_underlineToSlash)
+			.addCFunction("getFileTree", loader_getFileTree)
 		.endNamespace();
 	auto p = luabridge::getGlobal(L, "package");
-	p["searchers"].append(&_searcher_Lua);
+	auto searchers = p["searchers"];
+	searchers[searchers.length() + 1] = &_searcher_Lua; // append() would use this table as its own reference freelist
 }
 
 bool EnablePackage(ModPackage* p) {

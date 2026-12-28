@@ -60,6 +60,7 @@ namespace {
 }
 
 void ShadyCore::Package::loadDir(const std::filesystem::path& path, const std::filesystem::path& root) {
+	tree.create();
     for (std::filesystem::recursive_directory_iterator iter(path), end; iter != end; ++iter) {
         const auto p = iter->path();
         if (check_path_exclude(p.lexically_relative(path))) {
@@ -67,17 +68,25 @@ void ShadyCore::Package::loadDir(const std::filesystem::path& path, const std::f
             continue;
         }
 
-        if (std::filesystem::is_regular_file(p)) {
+        std::string resName;
 #ifdef _WIN32
-            std::string resName = ws2sjis(std::filesystem::relative(p, root).lexically_normal().wstring());
+        resName = ws2sjis(std::filesystem::relative(p, root).lexically_normal().wstring());
 #else
-            std::string resName = utf2sjis(std::filesystem::relative(p, root).lexically_normal().string());
+        resName = utf2sjis(std::filesystem::relative(p, root).lexically_normal().string());
 #endif
-            underlineToSlash(resName);
+        if (!underlineToSlash(resName)) { // a '..' leaves the package root
+            if (std::filesystem::is_directory(p)) iter.disable_recursion_pending();
+            continue;
+        }
+
+        if (std::filesystem::is_regular_file(p)) {
             std::filesystem::path filename = std::filesystem::relative(p, path).lexically_normal();
             this->insert(resName, new FilePackageEntry(this, filename));
+        } else {
+            tree.addDir(resName); // a directory with no entries of its own exists only in the tree
         }
     }
+    tree.sort();
 }
 
 namespace {
