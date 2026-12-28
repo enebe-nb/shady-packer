@@ -476,7 +476,10 @@ size_t Matcher::match(const std::string_view& value) const {
 	return std::string_view::npos;
 }
 
-void ShadyCore::Package::underlineToSlash(std::string& name) {
+bool ShadyCore::Package::underlineToSlash(std::string& name) {
+	// dirTree below is spelled without '.' or '..' segments, so fold the structure first.
+	bool escaped = Tree::formatPath(name) > 0;
+
 	const std::vector<Matcher>* curFolder = &dirTree;
 	ptrdiff_t j = 0;
 
@@ -488,4 +491,5 @@ void ShadyCore::Package::underlineToSlash(std::string& name) {
 			i = 0;
 		} else ++i;
 	}
+	return !escaped;
 }

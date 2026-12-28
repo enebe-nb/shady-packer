@@ -318,6 +318,7 @@ static inline bool utf2sjis(const std::string_view& str, std::string& out) {
 }
 
 void ShadyCore::Package::loadZip(const std::filesystem::path& path, const std::string& prepend) {
+	tree.create();
 #ifdef _WIN32
 	auto handle = CreateFileW(path.wstring().c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
 	if (handle == INVALID_HANDLE_VALUE) return;
@@ -336,13 +337,16 @@ void ShadyCore::Package::loadZip(const std::filesystem::path& path, const std::s
 
 		std::string name;
 		if (!utf2sjis(fileStat.name, name)) continue;
-		if (name.ends_with('/')) continue;
+		bool isDir = name.ends_with('/'); // explicit zip directory entry
 		name = prepend + name;
-		underlineToSlash(name);
+		if (!underlineToSlash(name)) continue; // a '..' leaves the package root
+
+		if (isDir) { tree.addDir(name); continue; }
 		this->insert(name, new ZipPackageEntry(this, fileStat.name, fileStat.size));
 	}
 
 	zip_close(file);
+	tree.sort();
 }
 
 namespace {

@@ -6,6 +6,7 @@
 #include "../Core/package.hpp"
 #include "../Core/dataentry.hpp"
 #include <fstream>
+#include <cctype>
 #include <functional>
 #include <set>
 #include <map>
